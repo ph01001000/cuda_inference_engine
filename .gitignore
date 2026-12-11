@@ -1,0 +1,5 @@
+cpu/bench_matmul
+cuda/device_info
+cuda/sgemm_bench
+*.ncu-rep
+*.nsys-repdevice_info

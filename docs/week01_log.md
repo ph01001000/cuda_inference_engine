@@ -208,3 +208,57 @@ blocked    N=1024  time=74.36 ms  GFLOP/s=28.88  checksum=263093507.4059  (B=128
        0.000999000 seconds sys
 ```
 </details>
+
+----
+
+## 2. GPU SGEMM Results (RTX 2050 Mobile, Ampere sm_86)
+
+- ~8.25× runtime scaling is because of the formula : `FLOPs=2N^3`, Doubling N from 2048 to 4096 multiplies total math work by 2^3 that is 8 times.
+which means 17.18 to 137.44 GFLOPs. The other 0.25 is slightly lower hit rate on L2 cache in the GPU.
+- Half of the 128 FP32 cores/SM share execution ports with INT32 indexing/addressing. Loop counters, memory loads, and syncs steal cycles from FP32 FMAs, so ~60–75% is normal for real FP32 SGEMM.
+
+<details>
+<summary>Raw CUDA outputs (N = 2048, 4096, RTX 2050)</summary>
+
+```
+cublas     N=2048  avg_ms=4.32 ms  GFLOP/s=3978.00  checksum=2104750151.6174 pct_peak=61.66%
+cublas     N=4096  avg_ms=35.80 ms  GFLOP/s=3839.35  checksum=16837993159.4631 pct_peak=59.51%
+```
+</details>
+
+### Throughput & Verification (`5 warmup + 20 timed runs`, `cudaEvent`)
+
+| Kernel | `N` | Avg Time (ms) | GFLOP/s | % of cuBLAS | % of Peak FP32 | Speedup vs `k0` | `max_abs_err` vs cuBLAS |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cuBLAS` | 2048 | 4.32 | 3978.14 | 100.00% | 61.67% | 74.6× | 6.87e-05 (vs CPU, N=256) |
+| `k0` (uncoalesced) | 2048 | 322.11 | 53.34 | 1.34% | 0.83% | 1.0× | 3.53e-05 (PASS) |
+| `k1` (coalesced) | 2048 | 40.30 | 426.33 | 10.72% | 6.61% | 8.0× | 3.53e-05 (PASS) |
+| `cuBLAS` | 4096 | 35.64 | 3856.43 | 100.00% | 59.78% | 72.4× | — |
+| `k0` (uncoalesced) | 4096 | 2578.38 | 53.30 | 1.38% | 0.83% | 1.0× | 8.96e-05 (PASS) |
+| `k1` (coalesced) | 4096 | 324.41 | 423.66 | 10.99% | 6.57% | 8.0× | 8.96e-05 (PASS) |
+
+### Nsight Compute (`ncu`) Hardware Counters (`N = 2048`, 1 profiled launch)
+
+| Metric | `sgemm_k0` (Uncoalesced) | `sgemm_k1` (Coalesced) | Change |
+| :--- | ---: | ---: | ---: |
+| Global Load Requests | 536,870,912 | 536,870,912 | 1.0× |
+| Global Load Sectors | 8,858,293,674 | 1,342,177,280 | **6.60× fewer** |
+| **Avg Sectors / Request** | **16.50** (predicted 16.5) | **2.50** (predicted 2.5) | **6.60× drop** |
+| L1/TEX Cache Throughput | 99.02% | 97.56% | still saturated |
+| L1/TEX Hit Rate | 99.19% | 94.96% | high L1 reuse |
+| DRAM Throughput | 2.93% (3.28 GB/s) | 23.91% (26.73 GB/s) | 8.2× higher |
+| Warp Cycles / Issued Inst | 228.40 | 28.62 | **8.0× lower** |
+| `Stall LG Throttle` (cyc/inst) | 213.60 (93.5%) | 18.55 (64.8%) | **11.5× lower** |
+| `Stall Long Scoreboard` (cyc/inst) | 8.96 | 1.93 | 4.6× lower |
+| Achieved Occupancy | 65.43% | 66.63% | ~66.7% (1024/1536) |
+
+
+- For k0: 16.50 sectors/requests according to the output and in the hypothesis it was 33/2 sectors/requests. 
+  For k1: 2.500000 exact sectors/requests and in hypothesis it was 5/2 sectors/requests.
+  this reduction in sectors is because of global memory coalescing. Mapping threadIdx.x to col made the 32 threads of a warp read 32 adjacent floats of B (4 sectors) instead of 32 floats (32 sectors). That 6.60× reduction happens at the L1 tag lookup before hit/miss even occurs which unclogged the LSU queue (LG Throttle dropped 213.6 to 18.55 cyc/inst) and gave the 8.0× speedup.
+
+- k1 achieved more GFLOPS because the 32 × 32 blocks achieved a 94.96% L1 hit rate, k1 ran 15× faster than the 28.005 GFLOP/s uncached DRAM ceiling which was predicted in the hypothesis.
+
+- LG Throttle at 18.55 cycles/inst means warps stalled because the L1/LSU global-load instruction queue is full.
+- Long Scoreboard 1.93 cycles/inst means warps waiting for a cache-miss load to return from L2 or DRAM.
+- The predicted Long Scoreboard was assuming loads would miss to DRAM. Real ncu proved L1 caught 95% of loads, shifting the bottleneck from DRAM latency (Long Scoreboard) to L1/LSU queue congestion (LG Throttle).

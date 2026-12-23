@@ -2,7 +2,12 @@
 
 Writing a single-batch LLM inference runtime from scratch in C/CUDA without external math libraries. `cuBLAS` is only used to check numerical correctness and as a performance target.
 
-Currently at Week 2 (SGEMM up to 1D register tiling, ~40.7% of cuBLAS at `N=2048`). Next up is 2D register blocktiling and `float4` vectorization.
+**Current status:** `sgemm_k0` through `sgemm_k3`, `40.71%` of cuBLAS at `N=2048`. Next: 2D register blocktiling and `float4` vectorization.
+
+## Logs
+
+* Week 1 (CPU cache blocking, `k0`, `k1`): [log](https://www.google.com/search?q=docs/week01_log.md) | [hypothesis](https://www.google.com/search?q=docs/week01_hypothesis.md)
+* Week 2 (`k2`, bank-conflict drill, `k3`): [log](https://www.google.com/search?q=docs/week02_log.md) | [hypothesis](https://www.google.com/search?q=docs/week02_hypothesis.md)
 
 ## Setup
 
@@ -55,3 +60,5 @@ ncu --set full --kernel-name regex:sgemm_k3 -o ncu_k3 ./cuda/sgemm_bench k3 2048
 ncu --import ncu_k3.ncu-repz --page details --print-details all | grep -iE "stall|excessive|occupancy|l1/tex|sm busy"
 
 g++ -O3 -march=native cpu/bench_matmul.cpp -o cpu/bench_matmul && ./cpu/bench_matmul
+
+```

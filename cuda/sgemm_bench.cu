@@ -212,6 +212,165 @@ int main(int argc, char** argv){
         cudaEventDestroy(start);
         cudaEventDestroy(stop);
 
+    }else if (mode=="k2"){
+        dim3 block(32, 32);
+        dim3 grid(cuda::ceil_div(N, block.x), cuda::ceil_div(N,block.y));
+
+        sgemm_k2<<<grid, block>>>(d_A, d_B, d_C, N);
+        CUDA_CHECK(cudaGetLastError());
+        CUDA_CHECK(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+        std::vector<float> h_C_ref(N * N, 0.0f);
+        float* d_C_ref = nullptr;
+        CUDA_CHECK(cudaMalloc(&d_C_ref, bytes));
+        CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, N, N, N, &alpha, d_B, N, d_A, N, &beta, d_C_ref, N));
+        CUDA_CHECK(cudaMemcpy(h_C_ref.data(), d_C_ref, bytes, cudaMemcpyDeviceToHost));
+        CUDA_CHECK(cudaFree(d_C_ref));
+        float max_err=0.0f;
+        for (int idx = 0; idx < N * N; ++idx){
+            float err = std::fabs(h_C[idx] - h_C_ref[idx]);
+            if (err > max_err){
+                max_err=err;
+            }
+        }
+        
+        printf("verify N=%d  max_err=%.6e  %s\n", N, max_err, (max_err < 1e-3f) ? "PASS" : "FAIL");
+         if (max_err>= 1e-3f){
+            exit(EXIT_FAILURE);
+        }
+
+
+        for(int i=0;i<5;i++){
+            sgemm_k2<<<grid, block>>>(d_A, d_B, d_C, N);
+        }
+        float total_ms=0.0f;
+        cudaEvent_t start, stop;
+        CUDA_CHECK(cudaEventCreate(&start));
+        CUDA_CHECK(cudaEventCreate(&stop));
+        CUDA_CHECK(cudaEventRecord(start));
+        for (int r = 0; r < 20; ++r){
+           sgemm_k2<<<grid, block>>>(d_A, d_B, d_C, N);
+        }
+        CUDA_CHECK(cudaEventRecord(stop));
+        CUDA_CHECK(cudaEventSynchronize(stop));
+        CUDA_CHECK(cudaEventElapsedTime(&total_ms, start, stop));
+        CUDA_CHECK(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+        double avg_ms = total_ms / 20.0;
+        double gflops = (2.0 * N * N * N) / ((avg_ms / 1000.0) * 1e9);
+        double pct_peak = (gflops / 6451.20) * 100.0;
+        double checksum=0.0;
+        for (int idx = 0; idx < N * N; ++idx){
+            checksum+=h_C[idx];
+        }
+
+        printf("%-10s N=%d  avg_ms=%.2f ms  GFLOP/s=%.2f  checksum=%.4f pct_peak=%.2f%%\n", mode.c_str(), N, avg_ms, gflops, checksum,pct_peak);
+        cudaEventDestroy(start);
+        cudaEventDestroy(stop);
+    }else if(mode=="k2_conflict"){
+        dim3 block(32, 32);
+        dim3 grid(cuda::ceil_div(N, block.x), cuda::ceil_div(N,block.y));
+
+        sgemm_k2_conflict<<<grid, block>>>(d_A, d_B, d_C, N);
+        CUDA_CHECK(cudaGetLastError());
+        CUDA_CHECK(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+        std::vector<float> h_C_ref(N * N, 0.0f);
+        float* d_C_ref = nullptr;
+        CUDA_CHECK(cudaMalloc(&d_C_ref, bytes));
+        CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, N, N, N, &alpha, d_B, N, d_A, N, &beta, d_C_ref, N));
+        CUDA_CHECK(cudaMemcpy(h_C_ref.data(), d_C_ref, bytes, cudaMemcpyDeviceToHost));
+        CUDA_CHECK(cudaFree(d_C_ref));
+        float max_err=0.0f;
+        for (int idx = 0; idx < N * N; ++idx){
+            float err = std::fabs(h_C[idx] - h_C_ref[idx]);
+            if (err > max_err){
+                max_err=err;
+            }
+        }
+        
+        printf("verify N=%d  max_err=%.6e  %s\n", N, max_err, (max_err < 1e-3f) ? "PASS" : "FAIL");
+         if (max_err>= 1e-3f){
+            exit(EXIT_FAILURE);
+        }
+
+
+        for(int i=0;i<5;i++){
+            sgemm_k2_conflict<<<grid, block>>>(d_A, d_B, d_C, N);
+        }
+        float total_ms=0.0f;
+        cudaEvent_t start, stop;
+        CUDA_CHECK(cudaEventCreate(&start));
+        CUDA_CHECK(cudaEventCreate(&stop));
+        CUDA_CHECK(cudaEventRecord(start));
+        for (int r = 0; r < 20; ++r){
+           sgemm_k2_conflict<<<grid, block>>>(d_A, d_B, d_C, N);
+        }
+        CUDA_CHECK(cudaEventRecord(stop));
+        CUDA_CHECK(cudaEventSynchronize(stop));
+        CUDA_CHECK(cudaEventElapsedTime(&total_ms, start, stop));
+        CUDA_CHECK(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+        double avg_ms = total_ms / 20.0;
+        double gflops = (2.0 * N * N * N) / ((avg_ms / 1000.0) * 1e9);
+        double pct_peak = (gflops / 6451.20) * 100.0;
+        double checksum=0.0;
+        for (int idx = 0; idx < N * N; ++idx){
+            checksum+=h_C[idx];
+        }
+
+        printf("%-10s N=%d  avg_ms=%.2f ms  GFLOP/s=%.2f  checksum=%.4f pct_peak=%.2f%%\n", mode.c_str(), N, avg_ms, gflops, checksum,pct_peak);
+        cudaEventDestroy(start);
+        cudaEventDestroy(stop);
+    }else if(mode=="k3"){
+        dim3 block(512);
+        dim3 grid(cuda::ceil_div(N, BN), cuda::ceil_div(N, BM));
+
+        sgemm_k3<<<grid, block>>>(d_A, d_B, d_C, N);
+        CUDA_CHECK(cudaGetLastError());
+        CUDA_CHECK(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+        std::vector<float> h_C_ref(N * N, 0.0f);
+        float* d_C_ref = nullptr;
+        CUDA_CHECK(cudaMalloc(&d_C_ref, bytes));
+        CUBLAS_CHECK(cublasSgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, N, N, N, &alpha, d_B, N, d_A, N, &beta, d_C_ref, N));
+        CUDA_CHECK(cudaMemcpy(h_C_ref.data(), d_C_ref, bytes, cudaMemcpyDeviceToHost));
+        CUDA_CHECK(cudaFree(d_C_ref));
+        float max_err=0.0f;
+        for (int idx = 0; idx < N * N; ++idx){
+            float err = std::fabs(h_C[idx] - h_C_ref[idx]);
+            if (err > max_err){
+                max_err=err;
+            }
+        }
+        
+        printf("verify N=%d  max_err=%.6e  %s\n", N, max_err, (max_err < 1e-3f) ? "PASS" : "FAIL");
+         if (max_err>= 1e-3f){
+            exit(EXIT_FAILURE);
+        }
+
+
+        for(int i=0;i<5;i++){
+            sgemm_k3<<<grid, block>>>(d_A, d_B, d_C, N);
+        }
+        float total_ms=0.0f;
+        cudaEvent_t start, stop;
+        CUDA_CHECK(cudaEventCreate(&start));
+        CUDA_CHECK(cudaEventCreate(&stop));
+        CUDA_CHECK(cudaEventRecord(start));
+        for (int r = 0; r < 20; ++r){
+           sgemm_k3<<<grid, block>>>(d_A, d_B, d_C, N);
+        }
+        CUDA_CHECK(cudaEventRecord(stop));
+        CUDA_CHECK(cudaEventSynchronize(stop));
+        CUDA_CHECK(cudaEventElapsedTime(&total_ms, start, stop));
+        CUDA_CHECK(cudaMemcpy(h_C.data(), d_C, bytes, cudaMemcpyDeviceToHost));
+        double avg_ms = total_ms / 20.0;
+        double gflops = (2.0 * N * N * N) / ((avg_ms / 1000.0) * 1e9);
+        double pct_peak = (gflops / 6451.20) * 100.0;
+        double checksum=0.0;
+        for (int idx = 0; idx < N * N; ++idx){
+            checksum+=h_C[idx];
+        }
+
+        printf("%-10s N=%d  avg_ms=%.2f ms  GFLOP/s=%.2f  checksum=%.4f pct_peak=%.2f%%\n", mode.c_str(), N, avg_ms, gflops, checksum,pct_peak);
+        cudaEventDestroy(start);
+        cudaEventDestroy(stop);
     }
     cublasDestroy(handle);
     cudaFree(d_A);

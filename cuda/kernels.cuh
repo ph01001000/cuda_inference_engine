@@ -63,42 +63,42 @@ __global__ void sgemm_k2(const float* __restrict__ A,const float* __restrict__ B
         C[row * N + col] = acc;
     }
 }
+// This is padded k2 even tho name is k2_conflict, that was just for benchmarking.
+// __global__ void sgemm_k2_conflict(const float* __restrict__ A,const float* __restrict__ B, float* __restrict__ C, int N){
+//     __shared__ float As[32][32];
+//     __shared__ float Bs[32][33];
 
-__global__ void sgemm_k2_conflict(const float* __restrict__ A,const float* __restrict__ B, float* __restrict__ C, int N){
-    __shared__ float As[32][32];
-    __shared__ float Bs[32][33];
-
-    int tileX = blockDim.x*blockIdx.x;
-    int tileY = blockDim.y*blockIdx.y;
+//     int tileX = blockDim.x*blockIdx.x;
+//     int tileY = blockDim.y*blockIdx.y;
     
-    int col = tileX + threadIdx.x;
-    int row = tileY + threadIdx.y;
+//     int col = tileX + threadIdx.x;
+//     int row = tileY + threadIdx.y;
     
-    float acc=0.0f;
-    for(int k0=0;k0<N;k0+=32){
-        int a_col = k0 + threadIdx.x;
-        int b_row = k0 + threadIdx.y;
-        if(row < N && a_col < N){
-            As[threadIdx.y][threadIdx.x] = A[row * N + a_col];
-        }else{
-            As[threadIdx.y][threadIdx.x]=0.0f;
-        }
-        if (b_row < N && col < N){
-            Bs[threadIdx.x][threadIdx.y] = B[b_row * N + col];
-        }else{
-            Bs[threadIdx.x][threadIdx.y]=0.0f;
-        }
-        __syncthreads();
-        for(int k=0;k<32;k++){
-            acc += As[threadIdx.y][k] * Bs[threadIdx.x][k];
-        }
-        __syncthreads();
-    }
+//     float acc=0.0f;
+//     for(int k0=0;k0<N;k0+=32){
+//         int a_col = k0 + threadIdx.x;
+//         int b_row = k0 + threadIdx.y;
+//         if(row < N && a_col < N){
+//             As[threadIdx.y][threadIdx.x] = A[row * N + a_col];
+        // }else{
+//             As[threadIdx.y][threadIdx.x]=0.0f;
+//         }
+//         if (b_row < N && col < N){
+//             Bs[threadIdx.x][threadIdx.y] = B[b_row * N + col];
+//         }else{
+//             Bs[threadIdx.x][threadIdx.y]=0.0f;
+//         }
+//         __syncthreads();
+//         for(int k=0;k<32;k++){
+//             acc += As[threadIdx.y][k] * Bs[threadIdx.x][k];
+//         }
+//         __syncthreads();
+//     }
 
-    if (row < N && col < N){
-        C[row * N + col] = acc;
-    }
-}
+//     if (row < N && col < N){
+//         C[row * N + col] = acc;
+//     }
+// }
 
 #define BM 64
 #define BN 64

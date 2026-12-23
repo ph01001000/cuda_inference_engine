@@ -1,5 +1,4 @@
-# cuda-infer-lab
-
+# cuda-infererence-engine
 Writing a single-batch LLM inference runtime from scratch in C/CUDA without external math libraries. `cuBLAS` is only used to check numerical correctness and as a performance target.
 
 **Current status:** `sgemm_k0` through `sgemm_k3`, `40.71%` of cuBLAS at `N=2048`. Next: 2D register blocktiling and `float4` vectorization.
